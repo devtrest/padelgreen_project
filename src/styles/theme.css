@@ -1,0 +1,123 @@
+/* Colours that differ between light and dark mode. The brand colours stay in site.css. */
+:root {
+  color-scheme: light;
+  --bg: #fff;
+  --surface: #fff;
+  --header: rgba(255, 255, 255, 0.96);
+  --accent: var(--green);
+  --accent-2: var(--leaf);
+  --solid: var(--green);
+  --solid-hover: var(--leaf);
+  --on-solid: #fff;
+  --on-solid-label: var(--leaf-light);
+  --on-solid-soft: #cde3bb;
+  --tag-bg: #eceee8;
+  --gone-line: #eceee8;
+  --minus: #9d2b20;
+  --edge-btn: #c9d0bf;
+  --edge-field: #d3d9ca;
+  --edge-grid: #d3dac8;
+  --edge-step: #dfdccd;
+  --edge-chip: #cfd8c4;
+  --edge-dot: #cfd6c6;
+  --edge-time: #d8ded0;
+  --nav: #3b4736;
+  --dim: #98a291;
+  --free: #eaf3de;
+  --free-line: #b9cfa1;
+  --busy: #cfd4ca;
+  --busy-alt: #e2e5de;
+  --busy-line: #b9bfb3;
+  --busy-ink: #666e60;
+  --short-ink: #7d8876;
+  --gone: #f3f4f0;
+  --gone-key-line: #dde0d8;
+  --tag-ink: #4a5245;
+  --warn-bg: #fbf0d3;
+  --warn-ink: #7a5600;
+  --warn-deep: #5f4300;
+  --warn-line: #e0cb8f;
+  --ok-bg: #e1f0cf;
+  --up-bg: #e3f0d2;
+  --ok-ink: #2f5a04;
+  --bad-bg: #fbe3e0;
+  --bad-ink: #8a241b;
+  --alert-bg: #fdeceb;
+  --alert-ink: #7c211a;
+  --gold-a: #f6efd9;
+  --gold-b: #fffdf6;
+  --admin-edge: #d5dacd;
+  --k-none: #eef0ea;
+}
+
+/* dark mode is for screens only: printing a booking pass keeps the light colours */
+@media screen {
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+    --ink: #e9efe5;
+    --muted: #9fad99;
+    --line: #283627;
+    --mist: #1f2c1d;
+    --cream: #111a11;
+    --shadow: 0 24px 50px -28px rgba(0, 0, 0, 0.75);
+    --bg: #0d140d;
+    --surface: #162016;
+    --header: rgba(13, 20, 13, 0.94);
+    --accent: #b6df88;
+    --accent-2: #9ccc65;
+    --solid: #9ccc65;
+    --solid-hover: #b6df88;
+    --on-solid: #0b2a10;
+    --on-solid-label: #2c4f12;
+    --on-solid-soft: #2c4f12;
+    --tag-bg: #283226;
+    --gone-line: #1d271c;
+    --minus: #ff9d90;
+    --edge-btn: #40543b;
+    --edge-field: #37472f;
+    --edge-grid: #324230;
+    --edge-step: #2c3a29;
+    --edge-chip: #37482f;
+    --edge-dot: #3a4936;
+    --edge-time: #344430;
+    --nav: #c5d1c0;
+    --dim: #6f7d69;
+    --free: #294a21;
+    --free-line: #5b903c;
+    --busy: #44503f;
+    --busy-alt: #232b21;
+    --busy-line: #56634f;
+    --busy-ink: #99a392;
+    --short-ink: #8e9b87;
+    --gone: #131a12;
+    --gone-key-line: #424f3d;
+    --tag-ink: #c8d2c2;
+    --warn-bg: #3a2f0e;
+    --warn-ink: #f2d27a;
+    --warn-deep: #f2dc9c;
+    --warn-line: #6b5a24;
+    --ok-bg: #243d15;
+    --up-bg: #243d15;
+    --ok-ink: #c0e697;
+    --bad-bg: #42201b;
+    --bad-ink: #ffb5aa;
+    --alert-bg: #3b1c19;
+    --alert-ink: #ffbab0;
+    --gold-a: #2f2a15;
+    --gold-b: #1c2417;
+    --admin-edge: #33422f;
+    --k-none: #222c20;
+  }
+  :root[data-theme='dark'] .logo-day { display: none; }
+  :root[data-theme='dark'] .logo-night { display: block; }
+  :root[data-theme='dark'] .story-media img.logo-night { background: var(--surface); border: 1px solid var(--line); }
+  :root[data-theme='dark'] .map iframe { filter: invert(0.92) hue-rotate(180deg) saturate(0.7) contrast(0.9); }
+}
+
+.logo-night { display: none; }
+.theme-toggle { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid var(--edge-btn); background: transparent; color: var(--accent); transition: border-color 0.2s, background 0.2s; }
+.theme-toggle:hover { border-color: var(--accent); background: var(--mist); }
+.admin-notice .theme-toggle { width: 32px; height: 32px; padding: 0; }
+@media (max-width: 640px) {
+  .theme-toggle { width: 36px; height: 36px; }
+}

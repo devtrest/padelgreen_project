@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Padel Greens | The Green Country Club, Islamabad</title>
+    <meta name="description" content="Book a padel court at Padel Greens, The Green Country Club, Media Town, Islamabad. Two outdoor courts, open daily 11 AM to 3 AM." />
+    <meta name="theme-color" content="#0b2a10" />
+    <script>
+      // pick light or dark before the page is drawn: the device setting, unless the button was used in this visit
+      (function () {
+        var saved
+        try { saved = sessionStorage.getItem('padelgreens-theme') } catch (e) {}
+        var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+      })()
+    </script>
+    <meta property="og:title" content="Padel Greens | The Green Country Club" />
+    <meta property="og:image" content="/brand/logo-stacked.png" />
+    <link rel="icon" type="image/png" href="/brand/favicon.png" />
+    <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="preload" as="image" href="/images/hero-volley.webp" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

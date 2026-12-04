@@ -1,0 +1,333 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { motion } from 'motion/react'
+import { ArrowLeft, ArrowRight, Check, Landmark, Smartphone, Store, Timer } from 'lucide-react'
+import DatePicker from '../components/DatePicker.jsx'
+import { Segmented } from '../components/ui.jsx'
+import { COURTS, money } from '../data/content.js'
+import { DURATIONS, HOURS, STEP, balanceOf, bookingDates, createBooking, createHold, findMember, freeCourt, normalizePhone, quote, releaseHold, slotState, startOptions, startsFor } from '../lib/engine.js'
+import { calendarDate, durationLabel, hourLabel, rangeLabel, shortDate, whenLabel } from '../lib/time.js'
+import { useStore } from '../lib/store.jsx'
+
+const STEPS = ['Court & time', 'Your details', 'Review & pay']
+
+const PAYMENTS = [
+  ['reception', Store, 'Pay at reception', 'Cash or card when you arrive.'],
+  ['bank', Landmark, 'Bank transfer', 'IBFT or Raast. Account details are shared on WhatsApp; send the receipt there.'],
+  ['online', Smartphone, 'JazzCash, Easypaisa or card', 'Opening soon, pending provider approval.', true],
+]
+
+function useCountdown(expiresAt) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    if (!expiresAt) return undefined
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [expiresAt])
+  // round up, so zero is only reached once the hold has really expired
+  return expiresAt ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : null
+}
+
+function DayGlance({ db, date, selected, band, onPick }) {
+  const halves = selected.duration % 1 !== 0
+  // an hourly box is only free when both of its half hours are
+  const stateOf = (courtId, h) => {
+    const parts = (halves ? [h] : [h, h + STEP]).map((x) => slotState(db, date, courtId, x, { holdId: selected.holdId }).type)
+    return parts.find((t) => t !== 'free' && t !== 'past') || parts[0]
+  }
+
+  return (
+    <div className="glance">
+      <ul className="rate-keys">
+        {db.settings.rates.map((r) => (
+          <li key={r.id} className={band?.id === r.id ? 'focus' : ''}>
+            <b>{r.label}</b>
+            <span>{r.id === 'late' ? `After midnight, ${shortDate(calendarDate(date, 24))}` : r.time}</span>
+            <strong>{money(r.price)}<small> / hr</small></strong>
+          </li>
+        ))}
+      </ul>
+      <div className="glance-scroll">
+        <div className={`glance-grid ${halves ? 'halves' : ''}`}>
+          <span />
+          {HOURS.map((h) => <small key={h}>{h % 12 || 12}<br />{h % 24 < 12 ? 'am' : 'pm'}</small>)}
+          {COURTS.map((c) => [
+            <b key={c.id}>{c.name}</b>,
+            ...startsFor(selected.duration).map((h) => {
+              const type = stateOf(c.id, h)
+              const on = selected.courtId === c.id && h >= selected.start && h < selected.start + selected.duration
+              // free box, but the game would run into a booking or past closing
+              const short = !on && type === 'free' && !freeCourt(db, date, c.id, h, selected.duration, { holdId: selected.holdId })
+              const focus = !on && !short && type === 'free' && band && h >= band.from && h < band.to
+              return (
+                <button type="button" key={`${c.id}-${h}`} data-court={c.id} data-start={h} className={`cell ${on ? 'on' : type} ${short ? 'short' : ''} ${focus ? 'focus' : ''}`} disabled={type !== 'free'} aria-pressed={on} onClick={() => onPick(c.id, h)} aria-label={`${c.name} ${hourLabel(h)} ${on ? 'selected' : short ? 'not enough time' : type}`}>
+                  <span>{hourLabel(h)}</span>
+                </button>
+              )
+            }),
+          ])}
+        </div>
+      </div>
+      <div className="legend">
+        <span><i className="free" />Free</span>
+        <span><i className="on" />Your selection</span>
+        <span><i className="booked" />Booked or held</span>
+        {selected.duration > 1 && <span><i className="short" />Too short for {durationLabel(selected.duration)}</span>}
+        <span className="key-past"><i className="past" />Passed</span>
+      </div>
+    </div>
+  )
+}
+
+export default function Book() {
+  const { db, run } = useStore()
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const dates = useMemo(() => bookingDates(db.settings), [db.settings])
+  const band = db.settings.rates.find((r) => r.id === params.get('band'))
+  const inBand = (h) => !band || (h >= band.from && h < band.to)
+  const [note, setNote] = useState('') // why a tapped box could not be used, shown beside the boxes
+
+  const [court, setCourt] = useState(() => ({ 1: 1, 2: 2 })[params.get('court')] || 'any')
+  const [duration, setDuration] = useState(() => (DURATIONS.includes(Number(params.get('duration'))) ? Number(params.get('duration')) : 1))
+  const [date, setDate] = useState(() => (dates.includes(params.get('date')) ? params.get('date') : dates.find((d) => startOptions(db, d, 'any', 1).some((o) => inBand(o.start))) || dates[0]))
+  const [start, setStart] = useState(() => Number(params.get('start')) || null)
+  const [step, setStep] = useState(0)
+  const [hold, setHold] = useState(null)
+  const [error, setError] = useState('')
+  const [form, setForm] = useState({ name: '', phone: '', email: '', rewardsId: '' })
+  const [member, setMember] = useState(null)
+  const [redeem, setRedeem] = useState(false)
+  const [method, setMethod] = useState('reception')
+  const [accepted, setAccepted] = useState(false)
+  const seconds = useCountdown(hold?.expiresAt)
+  const holdRef = useRef(null)
+  holdRef.current = hold
+
+  const options = startOptions(db, date, court, duration, { holdId: hold?.id })
+  const courtId = start ? freeCourt(db, date, court, start, duration, { holdId: hold?.id }) : null
+  const price = courtId ? quote(db.settings, start, duration, redeem) : null
+  const balance = member ? balanceOf(db, member.id) : 0
+  const canRedeem = member && balance >= db.settings.pointsTarget && courtId && quote(db.settings, start, duration, true).items.some((i) => i.free)
+
+  // the next step shows from the top straight away
+  // braces matter: newer browsers return a promise from scrollTo, which React would mistake for a cleanup
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [step])
+
+  // give the slots back if the visitor leaves the page
+  useEffect(() => () => { if (holdRef.current) run((d) => releaseHold(d, holdRef.current.id)) }, [run])
+
+  const backToTimes = (message = '') => {
+    if (hold) run((d) => releaseHold(d, hold.id))
+    setHold(null)
+    setStep(0)
+    setError(message)
+  }
+
+  useEffect(() => {
+    if (seconds === 0 && hold && hold.expiresAt <= Date.now()) backToTimes('Your hold expired and the slots were released. Please choose again.')
+  }, [seconds])
+
+  const choose = (fn) => (value) => { fn(value); setStart(null); setRedeem(false); setError(''); setNote('') }
+
+  const pickCell = (id, h) => {
+    const latest = freeCourt(db, date, id, h, duration)
+    if (!latest) return setNote(`${COURTS[id - 1].name} is not free for ${durationLabel(duration)} from ${hourLabel(h)}. Try an earlier box.`)
+    setError('')
+    setNote('')
+    setCourt(id)
+    setStart(h)
+    setRedeem(false)
+  }
+
+  const toDetails = () => {
+    const result = run((d) => createHold(d, { date, courtId, start, duration }))
+    if (result.error) return setError(result.error)
+    setHold(result.hold)
+    setCourt(courtId)
+    setError('')
+    setStep(1)
+  }
+
+  const verifyMember = () => {
+    const found = findMember(db, form.phone, form.rewardsId)
+    setMember(found)
+    setRedeem(false)
+    setError(found ? '' : 'That Rewards ID does not match this WhatsApp number.')
+  }
+
+  const toReview = (e) => {
+    e.preventDefault()
+    if (form.name.trim().length < 2) return setError('Please enter your full name.')
+    if (!normalizePhone(form.phone)) return setError('Enter a mobile number like 0300 1234567.')
+    if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) return setError('Please enter a valid email address.')
+    if (form.rewardsId.trim() && !findMember(db, form.phone, form.rewardsId)) return setError('That Rewards ID does not match this WhatsApp number. Correct it or leave it blank.')
+    setError('')
+    setStep(2)
+  }
+
+  const confirm = () => {
+    if (!accepted) return setError('Please accept the booking and cancellation terms.')
+    const result = run((d) =>
+      createBooking(d, { date, courtId: hold.courtId, start, duration, holdId: hold.id, method, redeem, contact: { name: form.name.trim(), phone: form.phone, email: form.email.trim() } }),
+    )
+    if (result.error) return backToTimes(result.error)
+    holdRef.current = null
+    setHold(null)
+    navigate(`/booking/${result.booking.ref}`, { replace: true })
+  }
+
+  const field = (key) => ({ value: form[key], onChange: (e) => { setForm({ ...form, [key]: e.target.value }); if (key === 'phone' || key === 'rewardsId') { setMember(null); setRedeem(false) } } })
+
+  const primary = step === 0 ? ['Continue', toDetails, !courtId] : step === 1 ? ['Review booking', null, false] : ['Confirm booking', confirm, false]
+
+  return (
+    <div className="booking-page">
+      <div className="booking-top">
+        <div className="wrap">
+          <div>
+            <span className="eyebrow">Guest booking, no account</span>
+            <h1>Book a <em>court</em></h1>
+          </div>
+          <ol className="stepper">
+            {STEPS.map((label, i) => (
+              <li key={label} className={i === step ? 'current' : i < step ? 'done' : ''}>
+                <span>{i < step ? <Check size={14} strokeWidth={3} /> : i + 1}</span>{label}
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+
+      <div className="wrap booking-grid">
+        <div className="booking-main">
+          {hold && (
+            <div className="hold" role="status">
+              <Timer size={18} /> Your slots are held for <b>{String(Math.floor(seconds / 60)).padStart(2, '0')}:{String(seconds % 60).padStart(2, '0')}</b>
+            </div>
+          )}
+          {error && <div className="alert" role="alert">{error}</div>}
+
+          <motion.div key={step} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>
+            {step === 0 && (
+              <>
+                <div className="block">
+                  <h2>Choose a date</h2>
+                  <DatePicker dates={dates} value={date} onChange={choose(setDate)} />
+                </div>
+                <div className="block controls">
+                  <div>
+                    <h2>Court</h2>
+                    <Segmented id="court-seg" label="Court" value={court} onChange={choose(setCourt)} options={[[1, 'Court 1'], [2, 'Court 2'], ['any', 'Any court']]} />
+                  </div>
+                  <div>
+                    <h2>Duration (hours)</h2>
+                    <Segmented id="duration-seg" label="Duration" value={duration} onChange={choose(setDuration)} options={DURATIONS.map((n) => [n, String(n)])} />
+                  </div>
+                </div>
+                <div className="block">
+                  <h2>Pick your start time</h2>
+                  <p className="glance-hint">Tap a free box. Your game and price show up straight away.</p>
+                  {!options.length && <p className="alert glance-note">No free {durationLabel(duration)} game left on this date. Try another date or a shorter game.</p>}
+                  <DayGlance db={db} date={date} band={band} selected={{ courtId, start, duration, holdId: hold?.id }} onPick={pickCell} />
+                  {note && <p className="alert glance-note" role="alert">{note}</p>}
+                </div>
+              </>
+            )}
+
+            {step === 1 && (
+              <form id="details" className="block form" onSubmit={toReview} noValidate>
+                <h2>Your details</h2>
+                <label className="wide">Full name<input name="name" autoComplete="name" {...field('name')} /></label>
+                <label>WhatsApp number<input name="phone" type="tel" autoComplete="tel" placeholder="0300 1234567" {...field('phone')} /></label>
+                <label>Email address<input name="email" type="email" autoComplete="email" placeholder="you@example.com" {...field('email')} /></label>
+                <label className="wide">
+                  Rewards ID <small>Optional. Leave blank if you are new and we will create one.</small>
+                  <span className="inline">
+                    <input name="rewardsId" placeholder="PG-XXXXXX" {...field('rewardsId')} />
+                    <button type="button" className="btn btn-outline" onClick={verifyMember} disabled={!form.rewardsId.trim()}>Verify</button>
+                  </span>
+                </label>
+                {member && (
+                  <div className="wide verified">
+                    <p><Check size={17} /> Verified. You have <b>{balance}</b> {balance === 1 ? 'point' : 'points'}.</p>
+                    {canRedeem && <label className="check"><input type="checkbox" checked={redeem} onChange={(e) => setRedeem(e.target.checked)} /> Use {db.settings.pointsTarget} points for one free hour</label>}
+                    {!canRedeem && balance >= db.settings.pointsTarget && <p>Free hours can only be used in non-prime time. Pick a daytime or late-night hour to redeem.</p>}
+                  </div>
+                )}
+              </form>
+            )}
+
+            {step === 2 && price && (
+              <>
+                <div className="block review">
+                  <h2>Review your details</h2>
+                  <dl>
+                    <div><dt>Name</dt><dd>{form.name}</dd></div>
+                    <div><dt>WhatsApp</dt><dd>{form.phone}</dd></div>
+                    <div><dt>Email</dt><dd>{form.email}</dd></div>
+                  </dl>
+                  <button type="button" className="textlink" onClick={() => setStep(1)}>Edit details</button>
+                </div>
+                <div className="block">
+                  <h2>Payment method</h2>
+                  <div className="pay">
+                    {PAYMENTS.map(([id, Icon, title, text, disabled]) => (
+                      <label key={id} className={`${method === id ? 'on' : ''} ${disabled ? 'off' : ''}`}>
+                        <input type="radio" name="method" checked={method === id} disabled={disabled} onChange={() => setMethod(id)} />
+                        <Icon size={22} strokeWidth={1.6} />
+                        <span><b>{title}</b><small>{text}</small></span>
+                      </label>
+                    ))}
+                  </div>
+                  <label className="check terms">
+                    <input type="checkbox" checked={accepted} onChange={(e) => { setAccepted(e.target.checked); setError('') }} />
+                    <span>I accept the <Link to="/about#policies" target="_blank">booking and cancellation terms</Link>. Free changes up to {db.settings.cutoffHours} hours before play.</span>
+                  </label>
+                </div>
+              </>
+            )}
+          </motion.div>
+          {step > 0 && <button type="button" className="textlink back" onClick={() => (step === 1 ? backToTimes() : setStep(1))}><ArrowLeft size={16} /> {step === 1 ? 'Change time' : 'Back to details'}</button>}
+        </div>
+
+        <aside className="summary">
+          <div className="summary-head">
+            <img src={COURTS[(courtId || (court === 'any' ? 1 : court)) - 1].image} alt="" />
+            <div>
+              <small>Your booking</small>
+              <b>{courtId ? `${COURTS[courtId - 1].name}, ${COURTS[courtId - 1].title}` : 'Pick a time'}</b>
+            </div>
+          </div>
+          <div className="summary-body">
+            {price ? (
+              <>
+                <p className="when">{whenLabel(date, start, duration)}</p>
+                <ul>
+                  {price.items.map((i) => (
+                    <li key={i.h}><span>{rangeLabel(i.h, i.hours)}<small>{shortDate(calendarDate(date, i.h))}</small></span><b>{i.free ? <><s>{money(i.price)}</s> Free</> : money(i.price)}</b></li>
+                  ))}
+                </ul>
+                <div className="total"><span>Total</span><motion.b key={price.total} initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>{money(price.total)}</motion.b></div>
+                <p className="earn">You earn <b>{price.points}</b> reward {price.points === 1 ? 'point' : 'points'} after this game.</p>
+              </>
+            ) : (
+              <p className="empty">Tap a free box and the hour-by-hour price appears here.</p>
+            )}
+            <button key={step} className="btn btn-primary btn-lg btn-block" disabled={primary[2]} {...(step === 1 ? { type: 'submit', form: 'details' } : { type: 'button', onClick: primary[1] })}>
+              {primary[0]} <ArrowRight size={18} />
+            </button>
+          </div>
+        </aside>
+      </div>
+
+      <div className="booking-bar">
+        <div><small>{price ? `${COURTS[courtId - 1].name} · ${rangeLabel(start, duration)}` : 'No time selected'}</small><b>{price ? money(price.total) : money(0)}</b></div>
+        <button key={step} className="btn btn-primary" disabled={primary[2]} {...(step === 1 ? { type: 'submit', form: 'details' } : { type: 'button', onClick: primary[1] })}>{primary[0]}</button>
+      </div>
+    </div>
+  )
+}
