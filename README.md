@@ -65,6 +65,10 @@ device or to staff, and `/admin` has no login. Do not take real bookings until a
 
 The site must sit at the root of a domain or subdomain, not in a subfolder.
 
+**Automatic (every push to `main`):** `.github/workflows/deploy.yml` builds the site and uploads it over FTP.
+Create an FTP account in hPanel whose directory is the website's `public_html`, then add the repository secrets
+`FTP_SERVER`, `FTP_USERNAME` and `FTP_PASSWORD` (Settings, Secrets and variables, Actions).
+
 **From GitHub (plans that offer a Node.js web app):** in hPanel add a website, choose Node.js web app,
 connect this repository and the `main` branch, and use Node.js 22, build command `npm run build` and
 output directory `dist`.
