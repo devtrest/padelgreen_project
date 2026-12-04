@@ -61,6 +61,13 @@ device or to staff, and `/admin` has no login. Do not take real bookings until a
 - Court specifications, prices and opening hours
 - Real photos of the club (current photos are stock)
 
-## Deploy to Vercel
+## Deploy to Hostinger
 
-Import the project; Vercel detects Vite. `vercel.json` keeps page links working on refresh.
+The site must sit at the root of a domain or subdomain, not in a subfolder.
+
+**From GitHub (plans that offer a Node.js web app):** in hPanel add a website, choose Node.js web app,
+connect this repository and the `main` branch, and use Node.js 22, build command `npm run build` and
+output directory `dist`.
+
+**Manual upload (ordinary web hosting):** run `npm install` and `npm run build`, then upload everything
+inside `dist/` to `public_html`, including the hidden `.htaccess` file. It keeps page links working on refresh.
