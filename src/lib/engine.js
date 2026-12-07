@@ -68,11 +68,9 @@ export function freeCourt(db, date, courtChoice, start, duration, options) {
   return ids.find((id) => canBook(db, date, id, start, duration, options)) ?? null
 }
 
-// whole-hour games start on the hour; 1.5, 2.5 and 3.5 hour games can start on the half hour too
-export const startsFor = (duration) => (duration % 1 ? SLOTS : HOURS)
-
+// a game can start on any half hour
 export function startOptions(db, date, courtChoice, duration, options) {
-  return startsFor(duration).filter((h) => h + duration <= CLOSE)
+  return SLOTS.filter((h) => h + duration <= CLOSE)
     .map((start) => ({ start, courtId: freeCourt(db, date, courtChoice, start, duration, options) }))
     .filter((o) => o.courtId)
 }

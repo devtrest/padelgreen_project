@@ -3,13 +3,13 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { ArrowLeft, ArrowRight, Check, Landmark, Smartphone, Store, Timer } from 'lucide-react'
 import DatePicker from '../components/DatePicker.jsx'
-import { Segmented } from '../components/ui.jsx'
 import { COURTS, money } from '../data/content.js'
-import { DURATIONS, HOURS, STEP, balanceOf, bookingDates, createBooking, createHold, findMember, freeCourt, normalizePhone, quote, releaseHold, slotState, startOptions, startsFor } from '../lib/engine.js'
-import { calendarDate, durationLabel, hourLabel, rangeLabel, shortDate, whenLabel } from '../lib/time.js'
+import { DURATIONS, MIN_DURATION, SLOTS, STEP, balanceOf, bookingDates, canBook, createBooking, createHold, findMember, freeCourt, normalizePhone, quote, releaseHold, slotState, startOptions } from '../lib/engine.js'
+import { calendarDate, clockLabel, durationLabel, hourLabel, rangeLabel, shortDate, whenLabel } from '../lib/time.js'
 import { useStore } from '../lib/store.jsx'
 
 const STEPS = ['Court & time', 'Your details', 'Review & pay']
+const MAX_DURATION = DURATIONS[DURATIONS.length - 1]
 
 const PAYMENTS = [
   ['reception', Store, 'Pay at reception', 'Cash or card when you arrive.'],
@@ -29,13 +29,11 @@ function useCountdown(expiresAt) {
   return expiresAt ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : null
 }
 
-function DayGlance({ db, date, selected, band, onPick }) {
-  const halves = selected.duration % 1 !== 0
-  // an hourly box is only free when both of its half hours are
-  const stateOf = (courtId, h) => {
-    const parts = (halves ? [h] : [h, h + STEP]).map((x) => slotState(db, date, courtId, x, { holdId: selected.holdId }).type)
-    return parts.find((t) => t !== 'free' && t !== 'past') || parts[0]
-  }
+function SlotPicker({ db, date, selected, band, onPick, onClear }) {
+  const { courtId, start, duration, holdId } = selected
+  const end = start + duration
+  // a free half hour is only useful if a one hour game fits around it
+  const fits = (id, h) => [h, h - STEP].some((from) => canBook(db, date, id, from, MIN_DURATION, { holdId }))
 
   return (
     <div className="glance">
@@ -48,32 +46,40 @@ function DayGlance({ db, date, selected, band, onPick }) {
           </li>
         ))}
       </ul>
-      <div className="glance-scroll">
-        <div className={`glance-grid ${halves ? 'halves' : ''}`}>
-          <span />
-          {HOURS.map((h) => <small key={h}>{h % 12 || 12}<br />{h % 24 < 12 ? 'am' : 'pm'}</small>)}
-          {COURTS.map((c) => [
-            <b key={c.id}>{c.name}</b>,
-            ...startsFor(selected.duration).map((h) => {
-              const type = stateOf(c.id, h)
-              const on = selected.courtId === c.id && h >= selected.start && h < selected.start + selected.duration
-              // free box, but the game would run into a booking or past closing
-              const short = !on && type === 'free' && !freeCourt(db, date, c.id, h, selected.duration, { holdId: selected.holdId })
+
+      <div className={`range ${courtId ? 'set' : ''}`} aria-live="polite">
+        <div className="range-end"><small>From</small><b>{courtId ? clockLabel(start) : '--:--'}</b></div>
+        <ArrowRight size={18} />
+        <div className="range-end"><small>To</small><b>{courtId ? clockLabel(end) : '--:--'}</b></div>
+        <p>{courtId ? <><b>{durationLabel(duration)}</b> on {COURTS[courtId - 1].name}</> : 'Tap your start time. Minimum 1 hour.'}</p>
+        {courtId && <button type="button" className="textlink" onClick={onClear}>Clear</button>}
+      </div>
+
+      {COURTS.map((c) => (
+        <section key={c.id} className="court-slots">
+          <h3>{c.name}<small>{c.title}</small></h3>
+          <div className="slot-grid">
+            {SLOTS.map((h) => {
+              const type = slotState(db, date, c.id, h, { holdId }).type
+              const on = courtId === c.id && h >= start && h < end
+              const short = !on && type === 'free' && !fits(c.id, h)
               const focus = !on && !short && type === 'free' && band && h >= band.from && h < band.to
               return (
-                <button type="button" key={`${c.id}-${h}`} data-court={c.id} data-start={h} className={`cell ${on ? 'on' : type} ${short ? 'short' : ''} ${focus ? 'focus' : ''}`} disabled={type !== 'free'} aria-pressed={on} onClick={() => onPick(c.id, h)} aria-label={`${c.name} ${hourLabel(h)} ${on ? 'selected' : short ? 'not enough time' : type}`}>
-                  <span>{hourLabel(h)}</span>
+                <button type="button" key={h} data-court={c.id} data-start={h} className={`cell ${on ? 'on' : type} ${short ? 'short' : ''} ${focus ? 'focus' : ''}`} disabled={type !== 'free' || short} aria-pressed={on} onClick={() => onPick(c.id, h)} aria-label={`${c.name} ${clockLabel(h)} to ${clockLabel(h + STEP)} ${on ? 'selected' : short ? 'less than one hour free' : type}`}>
+                  <b>{clockLabel(h)}</b>
+                  <span>– {clockLabel(h + STEP)}</span>
                 </button>
               )
-            }),
-          ])}
-        </div>
-      </div>
+            })}
+          </div>
+        </section>
+      ))}
+
       <div className="legend">
         <span><i className="free" />Free</span>
         <span><i className="on" />Your selection</span>
         <span><i className="booked" />Booked or held</span>
-        {selected.duration > 1 && <span><i className="short" />Too short for {durationLabel(selected.duration)}</span>}
+        <span><i className="short" />Less than 1 hour free</span>
         <span className="key-past"><i className="past" />Passed</span>
       </div>
     </div>
@@ -89,10 +95,12 @@ export default function Book() {
   const inBand = (h) => !band || (h >= band.from && h < band.to)
   const [note, setNote] = useState('') // why a tapped box could not be used, shown beside the boxes
 
-  const [court, setCourt] = useState(() => ({ 1: 1, 2: 2 })[params.get('court')] || 'any')
-  const [duration, setDuration] = useState(() => (DURATIONS.includes(Number(params.get('duration'))) ? Number(params.get('duration')) : 1))
+  // a length chosen on the home page is used for the first tap, otherwise one hour
+  const preferred = DURATIONS.includes(Number(params.get('duration'))) ? Number(params.get('duration')) : MIN_DURATION
   const [date, setDate] = useState(() => (dates.includes(params.get('date')) ? params.get('date') : dates.find((d) => startOptions(db, d, 'any', 1).some((o) => inBand(o.start))) || dates[0]))
+  const [duration, setDuration] = useState(preferred)
   const [start, setStart] = useState(() => Number(params.get('start')) || null)
+  const [court, setCourt] = useState(() => (start ? freeCourt(db, date, ({ 1: 1, 2: 2 })[params.get('court')] || 'any', start, preferred) : null))
   const [step, setStep] = useState(0)
   const [hold, setHold] = useState(null)
   const [error, setError] = useState('')
@@ -105,8 +113,8 @@ export default function Book() {
   const holdRef = useRef(null)
   holdRef.current = hold
 
-  const options = startOptions(db, date, court, duration, { holdId: hold?.id })
-  const courtId = start ? freeCourt(db, date, court, start, duration, { holdId: hold?.id }) : null
+  const anyFree = startOptions(db, date, 'any', MIN_DURATION, { holdId: hold?.id }).length > 0
+  const courtId = start && court && canBook(db, date, court, start, duration, { holdId: hold?.id }) ? court : null
   const price = courtId ? quote(db.settings, start, duration, redeem) : null
   const balance = member ? balanceOf(db, member.id) : 0
   const canRedeem = member && balance >= db.settings.pointsTarget && courtId && quote(db.settings, start, duration, true).items.some((i) => i.free)
@@ -131,16 +139,23 @@ export default function Book() {
     if (seconds === 0 && hold && hold.expiresAt <= Date.now()) backToTimes('Your hold expired and the slots were released. Please choose again.')
   }, [seconds])
 
-  const choose = (fn) => (value) => { fn(value); setStart(null); setRedeem(false); setError(''); setNote('') }
+  const clear = () => { setStart(null); setCourt(null); setDuration(preferred); setRedeem(false); setError(''); setNote('') }
+  const choose = (fn) => (value) => { fn(value); clear() }
 
+  // first tap sets From (with one hour), a later tap on the same court sets To
   const pickCell = (id, h) => {
-    const latest = freeCourt(db, date, id, h, duration)
-    if (!latest) return setNote(`${COURTS[id - 1].name} is not free for ${durationLabel(duration)} from ${hourLabel(h)}. Try an earlier box.`)
-    setError('')
-    setNote('')
-    setCourt(id)
-    setStart(h)
-    setRedeem(false)
+    const free = (from, to) => to - from <= MAX_DURATION && canBook(db, date, id, from, to - from)
+    const take = (from, to, message = '') => { setCourt(id); setStart(from); setDuration(to - from); setRedeem(false); setError(''); setNote(message) }
+    const end = start + duration
+    if (courtId === id) {
+      if (h === start) return clear()
+      if (h > start && h < end) return take(start, Math.max(h + STEP, start + MIN_DURATION))
+      if (h >= end && free(start, h + STEP)) return take(start, h + STEP)
+      if (h < start && free(h, end)) return take(h, end)
+    }
+    const range = [[h, h + preferred], [h, h + MIN_DURATION], [h + STEP - MIN_DURATION, h + STEP]].find(([from, to]) => free(from, to))
+    if (!range) return setNote(`${COURTS[id - 1].name} does not have a full hour free around ${hourLabel(h)}.`)
+    take(...range, courtId === id ? `New time started here. One game can be up to ${MAX_DURATION} hours with no booked time inside it.` : '')
   }
 
   const toDetails = () => {
@@ -218,21 +233,11 @@ export default function Book() {
                   <h2>Choose a date</h2>
                   <DatePicker dates={dates} value={date} onChange={choose(setDate)} />
                 </div>
-                <div className="block controls">
-                  <div>
-                    <h2>Court</h2>
-                    <Segmented id="court-seg" label="Court" value={court} onChange={choose(setCourt)} options={[[1, 'Court 1'], [2, 'Court 2'], ['any', 'Any court']]} />
-                  </div>
-                  <div>
-                    <h2>Duration (hours)</h2>
-                    <Segmented id="duration-seg" label="Duration" value={duration} onChange={choose(setDuration)} options={DURATIONS.map((n) => [n, String(n)])} />
-                  </div>
-                </div>
                 <div className="block">
-                  <h2>Pick your start time</h2>
-                  <p className="glance-hint">Tap a free box. Your game and price show up straight away.</p>
-                  {!options.length && <p className="alert glance-note">No free {durationLabel(duration)} game left on this date. Try another date or a shorter game.</p>}
-                  <DayGlance db={db} date={date} band={band} selected={{ courtId, start, duration, holdId: hold?.id }} onPick={pickCell} />
+                  <h2>Pick your time</h2>
+                  <p className="glance-hint">Tap the box where you want to start, then the last box you want to play.</p>
+                  {!anyFree && <p className="alert glance-note">No free time left on this date. Try another date.</p>}
+                  <SlotPicker db={db} date={date} band={band} selected={{ courtId, start, duration, holdId: hold?.id }} onPick={pickCell} onClear={clear} />
                   {note && <p className="alert glance-note" role="alert">{note}</p>}
                 </div>
               </>
@@ -296,7 +301,7 @@ export default function Book() {
 
         <aside className="summary">
           <div className="summary-head">
-            <img src={COURTS[(courtId || (court === 'any' ? 1 : court)) - 1].image} alt="" />
+            <img src={COURTS[(courtId || 1) - 1].image} alt="" />
             <div>
               <small>Your booking</small>
               <b>{courtId ? `${COURTS[courtId - 1].name}, ${COURTS[courtId - 1].title}` : 'Pick a time'}</b>
@@ -315,7 +320,7 @@ export default function Book() {
                 <p className="earn">You earn <b>{price.points}</b> reward {price.points === 1 ? 'point' : 'points'} after this game.</p>
               </>
             ) : (
-              <p className="empty">Tap a free box and the hour-by-hour price appears here.</p>
+              <p className="empty">Tap your start time and the price appears here.</p>
             )}
             <button key={step} className="btn btn-primary btn-lg btn-block" disabled={primary[2]} {...(step === 1 ? { type: 'submit', form: 'details' } : { type: 'button', onClick: primary[1] })}>
               {primary[0]} <ArrowRight size={18} />

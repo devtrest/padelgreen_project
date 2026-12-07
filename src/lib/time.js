@@ -13,6 +13,8 @@ export const fmt = (key, options) => new Date(midnight(key)).toLocaleDateString(
 export const shortDate = (key) => fmt(key, { weekday: 'short', day: 'numeric', month: 'short' })
 export const longDate = (key) => fmt(key, { weekday: 'long', day: 'numeric', month: 'long' })
 export const hourLabel = (h) => `${Math.floor(h) % 12 || 12}${h % 1 ? ':30' : ''} ${h % 24 < 12 ? 'AM' : 'PM'}`
+// always with minutes, so the boxes line up: 6:00 PM, 6:30 PM
+export const clockLabel = (h) => `${Math.floor(h) % 12 || 12}:${h % 1 ? '30' : '00'} ${h % 24 < 12 ? 'AM' : 'PM'}`
 export const durationLabel = (hours) => `${hours} ${hours === 1 ? 'hour' : 'hours'}`
 export const rangeLabel = (start, duration) => `${hourLabel(start)} – ${hourLabel(start + duration)}`
 

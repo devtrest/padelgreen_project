@@ -33,7 +33,8 @@ export default function Hero() {
 
   useEffect(() => { new Image().src = SLIDES[(slide + 1) % SLIDES.length][0] }, [slide])
 
-  const upcoming = startOptions(db, date, court === 'any' ? 'any' : Number(court), duration).slice(0, 5)
+  // the quick chips stay on the hour; every half hour can be picked on the booking page
+  const upcoming = startOptions(db, date, court === 'any' ? 'any' : Number(court), duration).filter((o) => duration % 1 || o.start % 1 === 0).slice(0, 5)
   const go = (start) => navigate(`/book?date=${date}&court=${court}&duration=${duration}${start ? `&start=${start}` : ''}`)
 
   return (
