@@ -574,7 +574,7 @@ a.rate-row:hover { padding-inline: 14px; background: var(--mist); }
   .hero { height: auto; }
   .hero::after { background: linear-gradient(90deg, rgba(5, 26, 9, 0.86) 0%, rgba(5, 28, 10, 0.6) 60%, rgba(5, 30, 10, 0.06) 100%), linear-gradient(0deg, rgba(5, 26, 9, 0.45), transparent 40%); }
   .hero-media img { object-position: var(--phone-x) center !important; }
-  .hero-content { justify-content: flex-start; height: auto; padding-block: 52px 114px; }
+  .hero-content { justify-content: flex-start; height: auto; padding-block: 52px 134px; }
   .hero h1, .hero p, .hero .eyebrow { text-shadow: 0 2px 14px rgba(3, 18, 6, 0.7); }
   .hero .eyebrow { font-size: 9.5px; letter-spacing: 0.14em; }
   .hero h1 { font-size: clamp(40px, 12.4vw, 50px); margin: 10px 0 12px; }
