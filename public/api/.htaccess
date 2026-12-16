@@ -1,0 +1,7 @@
+# every address under /api/ is answered by index.php; nothing else in this folder is served
+Options -Indexes
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^index\.php$ - [L]
+  RewriteRule ^ index.php [L,QSA]
+</IfModule>
