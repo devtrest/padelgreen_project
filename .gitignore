@@ -4,3 +4,5 @@ dist
 .env.local
 .vercel
 .hostinger/
+public/api/lib/config.local.php
+padelgreens-config.php

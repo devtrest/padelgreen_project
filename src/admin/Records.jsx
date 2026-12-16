@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Search } from 'lucide-react'
 import { Badge } from '../components/ui.jsx'
 import { COURTS, money } from '../data/content.js'
-import { adjustPoints, balanceOf, ledger, paidAmount } from '../lib/engine.js'
+import { balanceOf, ledger, paidAmount } from '../lib/engine.js'
 import { slotMs, whenLabel } from '../lib/time.js'
 import { useStore } from '../lib/store.jsx'
 
@@ -97,16 +97,16 @@ export function Customers({ open }) {
 }
 
 export function Rewards() {
-  const { db, run } = useStore()
-  const [form, setForm] = useState({ customerId: '', delta: '', reason: '', by: '' })
+  const { db, staff, act } = useStore()
+  const [form, setForm] = useState({ customerId: '', delta: '', reason: '' })
   const [message, setMessage] = useState('')
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
   const rows = db.customers.flatMap((c) => ledger(db, c.id).map((r) => ({ ...r, customer: c }))).sort((a, b) => b.at - a.at)
 
-  const save = (e) => {
+  const save = async (e) => {
     e.preventDefault()
     if (!form.customerId) return setMessage('Choose a customer.')
-    const result = run((d) => adjustPoints(d, { customerId: form.customerId, delta: Number(form.delta), reason: form.reason.trim(), by: form.by.trim() }))
+    const result = await act('admin/adjustments', { customerId: form.customerId, delta: Number(form.delta), reason: form.reason.trim() })
     setMessage(result.error || 'Adjustment recorded.')
     if (!result.error) setForm({ ...form, delta: '', reason: '' })
   }
@@ -120,17 +120,16 @@ export function Rewards() {
           {db.customers.map((c) => <div className="row" key={c.id}><div><b>{c.name}</b><small>{c.id}</small></div><strong>{balanceOf(db, c.id)} pts</strong></div>)}
           {!db.customers.length && <p className="none">No members yet.</p>}
         </section>
-        <section className="card">
+        {staff.role !== 'reception' && <section className="card">
           <div className="card-head"><h2>Manual adjustment</h2></div>
           <form className="form" onSubmit={save}>
             <label className="wide">Customer<select value={form.customerId} onChange={set('customerId')}><option value="">Choose…</option>{db.customers.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.id})</option>)}</select></label>
             <label>Points (+ or −)<input type="number" value={form.delta} onChange={set('delta')} /></label>
-            <label>Staff name<input value={form.by} onChange={set('by')} /></label>
-            <label className="wide">Reason<input value={form.reason} onChange={set('reason')} /></label>
+            <label>Reason<input value={form.reason} onChange={set('reason')} /></label>
             <button className="btn btn-primary wide">Record adjustment</button>
             {message && <p className="wide">{message}</p>}
           </form>
-        </section>
+        </section>}
       </div>
       <section className="card">
         <div className="card-head"><h2>Points ledger</h2></div>

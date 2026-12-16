@@ -117,7 +117,7 @@
 .logo-night { display: none; }
 .theme-toggle { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid var(--edge-btn); background: transparent; color: var(--accent); transition: border-color 0.2s, background 0.2s; }
 .theme-toggle:hover { border-color: var(--accent); background: var(--mist); }
-.admin-notice .theme-toggle { width: 32px; height: 32px; padding: 0; }
+.admin-bar .theme-toggle { width: 32px; height: 32px; padding: 0; }
 @media (max-width: 640px) {
   .theme-toggle { width: 36px; height: 36px; }
 }

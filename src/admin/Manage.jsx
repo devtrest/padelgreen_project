@@ -52,16 +52,22 @@ export function Reports() {
 }
 
 export function SettingsPage() {
-  const { db, run } = useStore()
+  const { db, act } = useStore()
   const [draft, setDraft] = useState(db.settings)
-  const [saved, setSaved] = useState(false)
-  const update = (patch) => { setDraft({ ...draft, ...patch }); setSaved(false) }
+  const [message, setMessage] = useState('')
+  const update = (patch) => { setDraft({ ...draft, ...patch }); setMessage('') }
+  const save = async (e) => {
+    e.preventDefault()
+    const result = await act('admin/settings', draft)
+    if (result.data) setDraft(result.data.settings)
+    setMessage(result.error || 'Saved.')
+  }
   const number = (key, label, min) => <label>{label}<input type="number" min={min} value={draft[key]} onChange={(e) => update({ [key]: Math.max(min, Number(e.target.value) || min) })} /></label>
 
   return (
     <>
       <div className="admin-title"><div><h1>Pricing and settings</h1><p>Applies to new and rescheduled bookings</p></div></div>
-      <form className="card form" onSubmit={(e) => { e.preventDefault(); run((d) => { d.settings = draft }); setSaved(true) }}>
+      <form className="card form" onSubmit={save}>
         {draft.rates.map((r, i) => (
           <label key={r.id}>{r.label} ({r.time})
             <input type="number" min="0" value={r.price} onChange={(e) => update({ rates: draft.rates.map((x, j) => (j === i ? { ...x, price: Number(e.target.value) } : x)) })} />
@@ -72,9 +78,8 @@ export function SettingsPage() {
         {number('cutoffHours', 'Free change window (hours before)', 0)}
         <label className="check wide"><input type="checkbox" checked={draft.redeemOffPeakOnly} onChange={(e) => update({ redeemOffPeakOnly: e.target.checked })} /> Free reward hours only in non-prime time</label>
         <button className="btn btn-primary">Save settings</button>
-        {saved && <p>Saved.</p>}
+        {message && <p className="wide">{message}</p>}
       </form>
-      <div className="card"><div className="card-head"><h2>Waiting for the booking server</h2></div><p>Staff logins and roles, activity history, WhatsApp and email templates with delivery logs, and online payment verification need a server and provider accounts.</p></div>
     </>
   )
 }

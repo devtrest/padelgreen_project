@@ -16,7 +16,7 @@ const SLIDES = [
 ]
 
 export default function Hero() {
-  const { db } = useStore()
+  const { db, status } = useStore()
   const navigate = useNavigate()
   const dates = useMemo(() => bookingDates(db.settings), [db.settings])
   const [slide, setSlide] = useState(0)
@@ -107,7 +107,9 @@ export default function Hero() {
           </div>
           <div className="finder-live">
             <span><i /> Live availability</span>
-            {upcoming.length ? (
+            {status !== 'ready' ? (
+              <em>{status === 'loading' ? 'Checking free times…' : 'Free times are not available right now.'}</em>
+            ) : upcoming.length ? (
               <div>{upcoming.map((o) => <button type="button" key={o.start} onClick={() => go(o.start)}>{hourLabel(o.start)}</button>)}</div>
             ) : (
               <em>No free times for this choice. Try another date.</em>

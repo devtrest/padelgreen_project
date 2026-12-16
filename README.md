@@ -23,7 +23,7 @@ If Windows PowerShell says that running scripts is disabled, use `npm.cmd run de
 | `/courts-cafe` | Courts, facilities, rates, café and gallery |
 | `/my-booking` | Green Rewards, points history, reschedule and cancel |
 | `/about` | Contact, map, FAQ and policies |
-| `/admin` | Staff panel: dashboard, court calendar, bookings, customers, rewards, reports, settings |
+| `/admin` | Staff panel: staff login, dashboard, court calendar, bookings, customers, rewards, reports, settings, emails, staff accounts |
 
 ## Where to edit
 
@@ -36,20 +36,51 @@ If Windows PowerShell says that running scripts is disabled, use `npm.cmd run de
 | Logo files | `public/brand/` |
 | Photos (credits in `CREDITS.md`) | `public/images/` |
 
-## This is a preview build
+## Booking server
 
-All data is stored in the visitor's own browser. A booking made on one phone is not visible on another
-device or to staff, and `/admin` has no login. Do not take real bookings until a server is added.
+Bookings, players, points and staff accounts live in a MySQL database. The API is plain PHP 8 in `public/api/`,
+so it is uploaded with the site and runs on ordinary Hostinger hosting. Prices and slot availability are checked
+on the server, and the database refuses two bookings for the same court and half hour.
 
-### Still to build
+### First-time setup on Hostinger
 
-- Shared database with atomic slot reservations and server-side pricing (for example Supabase)
-- Staff login, roles and activity history
-- One-time code or signed link before showing a customer's records
-- WhatsApp Business and email notifications, reminders, delivery logs and retry
-- Online payment provider with verified webhooks
+1. In hPanel open the website, then **Databases**, and create a MySQL database with a user and password.
+2. Open `https://padelgreens.pk/api/setup` and enter that database name, user and password, plus the name,
+   username and password for the owner's staff login. This creates the tables and closes the setup page.
+3. Sign in at `https://padelgreens.pk/admin`. Add the other staff under **Staff**.
+4. Emails (optional): under **Emails** enter a Hostinger mailbox address and its password, then send a test.
+5. Reminder emails (optional): in hPanel add a cron job that opens
+   `https://padelgreens.pk/api/cron?key=CRON_KEY` every 15 minutes. `CRON_KEY` is in the config file below.
+
+The database password is stored on the server in `padelgreens-config.php`, one folder above `public_html`
+(or in `api/lib/config.local.php` if that folder is not writable). It is never part of this repository.
+`https://padelgreens.pk/api/health` shows whether the server is set up.
+
+### Roles
+
+| Role | Can do |
+|---|---|
+| Owner | Everything, including staff accounts, email settings and backups |
+| Manager | Bookings, payments, points adjustments, prices, reports, activity |
+| Reception | Bookings, walk-ins, maintenance blocks and payments |
+
+### Backups
+
+The owner can download bookings and players under **My account**. Hostinger's own database backups should stay on as well.
+
+### Local development
+
+The website on `npm run dev` sends `/api` to a PHP server on port 8080. With PHP and MySQL installed:
+
+```bash
+php -S 127.0.0.1:8080 -t public public/api/index.php
+```
+
+### Not included yet
+
+- Online payments (needs a JazzCash, Easypaisa or card merchant account)
+- Automatic WhatsApp messages (needs a WhatsApp Business API account)
 - Special-date pricing and photo upload
-- Rate limiting, backups and monitoring
 
 ### To confirm with the owner
 

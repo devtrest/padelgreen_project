@@ -1,13 +1,16 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Plus } from 'lucide-react'
 import { Badge, METHODS } from '../components/ui.jsx'
 import { COURTS, money } from '../data/content.js'
-import { HOURS, SLOTS, canBook, paidAmount, updateBooking } from '../lib/engine.js'
+import { HOURS, SLOTS, canBook, paidAmount } from '../lib/engine.js'
 import { businessToday, longDate, slotMs, whenLabel } from '../lib/time.js'
 import { useStore } from '../lib/store.jsx'
 
 export default function Dashboard({ open }) {
-  const { db, run } = useStore()
+  const { db, act } = useStore()
+  const [error, setError] = useState('')
+  const markPaid = async (ref) => setError((await act(`admin/bookings/${ref}`, { payment: { status: 'paid' } })).error || '')
   const today = businessToday()
   const live = db.bookings.filter((b) => b.status !== 'cancelled' && b.status !== 'blocked')
   const todays = live.filter((b) => b.date === today)
@@ -38,6 +41,7 @@ export default function Dashboard({ open }) {
         <div><h1>Dashboard</h1><p>{longDate(today)} · 11 AM – 3 AM</p></div>
         <button className="btn btn-primary" onClick={walkIn}><Plus size={17} /> Walk-in booking</button>
       </div>
+      {error && <div className="alert">{error}</div>}
       <div className="tiles">
         {tiles.map(([label, value, sub]) => <div key={label}><span>{label}</span><b>{value}</b><small>{sub}</small></div>)}
       </div>
@@ -57,7 +61,7 @@ export default function Dashboard({ open }) {
           {alerts.slice(0, 7).map((b) => (
             <div className="row" key={b.ref}>
               <button className="plain" onClick={() => open({ reference: b.ref })}><b>{b.name}</b><small>{b.ref} · {METHODS[b.payment.method]} · {money(b.total - paidAmount(b))} due</small></button>
-              <button className="btn btn-outline btn-sm" onClick={() => run((d) => updateBooking(d, b.ref, { payment: { status: 'paid' } }))}>Mark paid</button>
+              <button className="btn btn-outline btn-sm" onClick={() => markPaid(b.ref)}>Mark paid</button>
             </div>
           ))}
           {!alerts.length && <p className="none">Nothing outstanding.</p>}

@@ -3,8 +3,9 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { ArrowLeft, ArrowRight, Check, Landmark, Smartphone, Store, Timer } from 'lucide-react'
 import DatePicker from '../components/DatePicker.jsx'
-import { COURTS, money } from '../data/content.js'
-import { DURATIONS, MIN_DURATION, SLOTS, STEP, balanceOf, bookingDates, canBook, createBooking, createHold, findMember, freeCourt, normalizePhone, quote, releaseHold, slotState, startOptions } from '../lib/engine.js'
+import { COURTS, money, waLink } from '../data/content.js'
+import { api, releaseHold } from '../lib/api.js'
+import { DURATIONS, MIN_DURATION, SLOTS, STEP, bookingDates, canBook, freeCourt, normalizePhone, quote, slotState, startOptions } from '../lib/engine.js'
 import { calendarDate, clockLabel, durationLabel, hourLabel, rangeLabel, shortDate, whenLabel } from '../lib/time.js'
 import { useStore } from '../lib/store.jsx'
 
@@ -87,7 +88,8 @@ function SlotPicker({ db, date, selected, band, onPick, onClear }) {
 }
 
 export default function Book() {
-  const { db, run } = useStore()
+  const { db, status, refresh, setHoldId } = useStore()
+  const [busy, setBusy] = useState(false)
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const dates = useMemo(() => bookingDates(db.settings), [db.settings])
@@ -114,9 +116,9 @@ export default function Book() {
   holdRef.current = hold
 
   const anyFree = startOptions(db, date, 'any', MIN_DURATION, { holdId: hold?.id }).length > 0
-  const courtId = start && court && canBook(db, date, court, start, duration, { holdId: hold?.id }) ? court : null
+  const courtId = hold ? hold.courtId : start && court && canBook(db, date, court, start, duration, { holdId: hold?.id }) ? court : null
   const price = courtId ? quote(db.settings, start, duration, redeem) : null
-  const balance = member ? balanceOf(db, member.id) : 0
+  const balance = member ? member.balance : 0
   const canRedeem = member && balance >= db.settings.pointsTarget && courtId && quote(db.settings, start, duration, true).items.some((i) => i.free)
 
   // the next step shows from the top straight away
@@ -126,10 +128,15 @@ export default function Book() {
   }, [step])
 
   // give the slots back if the visitor leaves the page
-  useEffect(() => () => { if (holdRef.current) run((d) => releaseHold(d, holdRef.current.id)) }, [run])
+  useEffect(() => () => {
+    if (!holdRef.current) return
+    releaseHold(holdRef.current.id)
+    setHoldId('')
+  }, [setHoldId])
 
   const backToTimes = (message = '') => {
-    if (hold) run((d) => releaseHold(d, hold.id))
+    if (hold) api('holds/release', { id: hold.id }).catch(() => {}).finally(refresh)
+    setHoldId('')
     setHold(null)
     setStep(0)
     setError(message)
@@ -158,46 +165,76 @@ export default function Book() {
     take(...range, courtId === id ? `New time started here. One game can be up to ${MAX_DURATION} hours with no booked time inside it.` : '')
   }
 
-  const toDetails = () => {
-    const result = run((d) => createHold(d, { date, courtId, start, duration }))
-    if (result.error) return setError(result.error)
-    setHold(result.hold)
-    setCourt(courtId)
+  const toDetails = async () => {
+    if (busy) return
+    setBusy(true)
     setError('')
-    setStep(1)
+    try {
+      const made = await api('holds', { date, courtId, start, duration })
+      setHold({ ...made, courtId })
+      setHoldId(made.id)
+      setStep(1)
+    } catch (e) {
+      setError(e.message)
+      refresh()
+    }
+    setBusy(false)
   }
 
-  const verifyMember = () => {
-    const found = findMember(db, form.phone, form.rewardsId)
-    setMember(found)
+  const verifyMember = async () => {
+    if (busy) return false
+    setBusy(true)
+    let ok = false
+    try {
+      setMember(await api('rewards/verify', { phone: form.phone, rewardsId: form.rewardsId }))
+      setError('')
+      ok = true
+    } catch (e) {
+      setMember(null)
+      setError(e.message)
+    }
     setRedeem(false)
-    setError(found ? '' : 'That Rewards ID does not match this WhatsApp number.')
+    setBusy(false)
+    return ok
   }
 
-  const toReview = (e) => {
+  const toReview = async (e) => {
     e.preventDefault()
     if (form.name.trim().length < 2) return setError('Please enter your full name.')
     if (!normalizePhone(form.phone)) return setError('Enter a mobile number like 0300 1234567.')
     if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) return setError('Please enter a valid email address.')
-    if (form.rewardsId.trim() && !findMember(db, form.phone, form.rewardsId)) return setError('That Rewards ID does not match this WhatsApp number. Correct it or leave it blank.')
+    if (form.rewardsId.trim() && !member && !(await verifyMember())) return
     setError('')
     setStep(2)
   }
 
-  const confirm = () => {
+  const confirm = async () => {
+    if (busy) return
     if (!accepted) return setError('Please accept the booking and cancellation terms.')
-    const result = run((d) =>
-      createBooking(d, { date, courtId: hold.courtId, start, duration, holdId: hold.id, method, redeem, contact: { name: form.name.trim(), phone: form.phone, email: form.email.trim() } }),
-    )
-    if (result.error) return backToTimes(result.error)
-    holdRef.current = null
-    setHold(null)
-    navigate(`/booking/${result.booking.ref}`, { replace: true })
+    setBusy(true)
+    setError('')
+    try {
+      const made = await api('bookings', { holdId: hold.id, method, redeem, rewardsId: form.rewardsId.trim(), contact: { name: form.name.trim(), phone: form.phone, email: form.email.trim() } })
+      try {
+        const tickets = JSON.parse(localStorage.getItem('padelgreens-tickets') || '{}')
+        localStorage.setItem('padelgreens-tickets', JSON.stringify({ ...tickets, [made.ref]: made.token }))
+      } catch {
+        // without storage the confirmation still opens from the link state below
+      }
+      holdRef.current = null
+      setHold(null)
+      setHoldId('')
+      navigate(`/booking/${made.ref}`, { replace: true, state: { token: made.token } })
+    } catch (e) {
+      setBusy(false)
+      if (e.status === 409 || e.status === 410) return backToTimes(e.message)
+      setError(e.message)
+    }
   }
 
   const field = (key) => ({ value: form[key], onChange: (e) => { setForm({ ...form, [key]: e.target.value }); if (key === 'phone' || key === 'rewardsId') { setMember(null); setRedeem(false) } } })
 
-  const primary = step === 0 ? ['Continue', toDetails, !courtId] : step === 1 ? ['Review booking', null, false] : ['Confirm booking', confirm, false]
+  const primary = step === 0 ? ['Continue', toDetails, !courtId || busy] : step === 1 ? ['Review booking', null, busy] : [busy ? 'Booking…' : 'Confirm booking', confirm, busy]
 
   return (
     <div className="booking-page">
@@ -236,8 +273,14 @@ export default function Book() {
                 <div className="block">
                   <h2>Pick your time</h2>
                   <p className="glance-hint">Tap the box where you want to start, then the last box you want to play.</p>
-                  {!anyFree && <p className="alert glance-note">No free time left on this date. Try another date.</p>}
-                  <SlotPicker db={db} date={date} band={band} selected={{ courtId, start, duration, holdId: hold?.id }} onPick={pickCell} onClear={clear} />
+                  {status === 'loading' && <p className="note">Loading live availability…</p>}
+                  {status === 'offline' && <p className="alert glance-note">Online booking is not available right now. Please <a className="textlink" href={waLink('I would like to book a padel court.')} target="_blank" rel="noreferrer">book on WhatsApp</a>.</p>}
+                  {status === 'ready' && (
+                    <>
+                      {!anyFree && <p className="alert glance-note">No free time left on this date. Try another date.</p>}
+                      <SlotPicker db={db} date={date} band={band} selected={{ courtId, start, duration, holdId: hold?.id }} onPick={pickCell} onClear={clear} />
+                    </>
+                  )}
                   {note && <p className="alert glance-note" role="alert">{note}</p>}
                 </div>
               </>
@@ -253,7 +296,7 @@ export default function Book() {
                   Rewards ID <small>Optional. Leave blank if you are new and we will create one.</small>
                   <span className="inline">
                     <input name="rewardsId" placeholder="PG-XXXXXX" {...field('rewardsId')} />
-                    <button type="button" className="btn btn-outline" onClick={verifyMember} disabled={!form.rewardsId.trim()}>Verify</button>
+                    <button type="button" className="btn btn-outline" onClick={verifyMember} disabled={!form.rewardsId.trim() || busy}>Verify</button>
                   </span>
                 </label>
                 {member && (

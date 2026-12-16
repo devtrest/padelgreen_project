@@ -1,29 +1,45 @@
-import { useMemo } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useLocation, useParams } from 'react-router-dom'
+import { api } from '../lib/api.js'
 import { motion } from 'motion/react'
 import { CalendarPlus, Check, Navigation, Share2 } from 'lucide-react'
 import WhatsAppIcon from '../components/WhatsAppIcon.jsx'
 import { Badge, METHODS } from '../components/ui.jsx'
 import { CLUB, COURTS, MAP_LINK, money, waLink } from '../data/content.js'
 import { calendarFile, whenLabel } from '../lib/time.js'
-import { useStore } from '../lib/store.jsx'
 import { paidHours } from '../lib/engine.js'
 
 export default function Confirmation() {
   const { ref } = useParams()
-  const { db } = useStore()
-  const booking = db.bookings.find((b) => b.ref === ref && b.customerId)
+  const { state } = useLocation()
+  const [booking, setBooking] = useState(null)
+  const [problem, setProblem] = useState('')
+
+  useEffect(() => {
+    let token = state?.token
+    try {
+      token ||= JSON.parse(localStorage.getItem('padelgreens-tickets') || '{}')[ref]
+    } catch {
+      // no saved tickets on this device
+    }
+    if (!token) return setProblem('We could not find that reference on this device.')
+    api('bookings/view', { ref, token })
+      .then((data) => setBooking(data.booking))
+      .catch((e) => setProblem(e.status === 404 ? 'We could not find that booking.' : e.message))
+  }, [ref, state])
   const ics = useMemo(
     () => booking && calendarFile({ ...booking, court: COURTS[booking.courtId - 1].name }),
     [booking?.ref, booking?.date, booking?.start],
   )
+
+  if (!booking && !problem) return <section className="section"><p className="wrap narrow center note">Loading your booking…</p></section>
 
   if (!booking)
     return (
       <section className="section">
         <div className="wrap narrow center">
           <h1 className="plain">Booking not found</h1>
-          <p>We could not find that reference on this device.</p>
+          <p>{problem}</p>
           <Link to="/book" className="btn btn-primary">Book a court</Link>
         </div>
       </section>
@@ -31,7 +47,7 @@ export default function Confirmation() {
 
   const court = COURTS[booking.courtId - 1]
   const when = whenLabel(booking.date, booking.start, booking.duration)
-  const message = `Padel Greens booking\nReference: ${booking.ref}\nRewards ID: ${booking.customerId}\nName: ${booking.name}\n${court.name} | ${when} | ${money(booking.total)}\nPayment: ${METHODS[booking.payment.method]}\nPlease confirm my booking.`
+  const message = `Padel Greens booking\nReference: ${booking.ref}${booking.customerId ? `\nRewards ID: ${booking.customerId}` : ''}\nName: ${booking.name}\n${court.name} | ${when} | ${money(booking.total)}\nPayment: ${METHODS[booking.payment.method]}\nPlease confirm my booking.`
   const share = async () => {
     const text = `Padel at Padel Greens: ${court.name}, ${when}. ${CLUB.venue}, Media Town.`
     if (navigator.share) await navigator.share({ text }).catch(() => {})
@@ -55,7 +71,7 @@ export default function Confirmation() {
           </div>
           <div className="ticket-codes">
             <div><small>Booking reference</small><b>{booking.ref}</b></div>
-            <div><small>Your permanent Rewards ID</small><b>{booking.customerId}</b></div>
+            <div><small>Your permanent Rewards ID</small><b>{booking.customerId || 'Already linked to your number'}</b></div>
           </div>
           <dl>
             <div><dt>Court</dt><dd>{court.name}, {court.title}</dd></div>
@@ -74,7 +90,7 @@ export default function Confirmation() {
           <a className="btn btn-outline" href={MAP_LINK} target="_blank" rel="noreferrer"><Navigation size={17} /> Directions</a>
         </div>
         <p className="confirm-links">
-          <Link to="/my-booking" state={{ phone: db.customers.find((c) => c.id === booking.customerId)?.phone, code: booking.ref }}>View my booking</Link>
+          <Link to="/my-booking" state={{ code: booking.customerId || '' }}>View my booking</Link>
           <Link to="/">Return home</Link>
         </p>
       </div>

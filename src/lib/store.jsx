@@ -1,50 +1,45 @@
-// Preview storage: everything lives in this browser. Replace with API calls when the server is built.
+// Live settings and availability from the booking server. The staff panel provides its own, fuller copy.
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { api } from './api.js'
 import { emptyDb } from './engine.js'
 
-const KEY = 'padelgreens-db-v3'
-const Context = createContext(null)
-export const useStore = () => useContext(Context)
-
-function read(fallback) {
-  try {
-    const saved = JSON.parse(localStorage.getItem(KEY))
-    return saved ? { ...emptyDb(), ...saved } : fallback
-  } catch {
-    return fallback
-  }
-}
+export const StoreContext = createContext(null)
+export const useStore = () => useContext(StoreContext)
 
 export function StoreProvider({ children }) {
-  const [db, setDb] = useState(() => read(emptyDb()))
-  const latest = useRef(db)
-  latest.current = db
+  const [db, setDb] = useState(emptyDb)
+  const [status, setStatus] = useState('loading') // loading, ready or offline
+  const hold = useRef('')
+  const request = useRef(0)
 
-  // keep several tabs (for example website and admin panel) in step
+  const refresh = useCallback(async () => {
+    const mine = ++request.current
+    try {
+      const data = await api(hold.current ? `state?hold=${hold.current}` : 'state')
+      if (mine !== request.current) return // a newer answer is on its way
+      setDb({ ...emptyDb(), ...data })
+      setStatus('ready')
+    } catch {
+      if (mine === request.current) setStatus((s) => (s === 'ready' ? s : 'offline'))
+    }
+  }, [])
+
+  // the visitor's own hold must not show up as taken to them
+  const setHoldId = useCallback((id) => {
+    hold.current = id || ''
+    refresh()
+  }, [refresh])
+
   useEffect(() => {
-    const sync = () => setDb(read(emptyDb()))
-    window.addEventListener('storage', sync)
-    const tick = setInterval(sync, 30000)
+    if (window.location.pathname.startsWith('/admin')) return undefined
+    refresh()
+    const tick = setInterval(refresh, 30000)
+    window.addEventListener('focus', refresh)
     return () => {
-      window.removeEventListener('storage', sync)
       clearInterval(tick)
+      window.removeEventListener('focus', refresh)
     }
-  }, [])
+  }, [refresh])
 
-  const run = useCallback((action) => {
-    const draft = structuredClone(read(latest.current))
-    const result = action(draft)
-    if (!result?.error) {
-      latest.current = draft
-      setDb(draft)
-      try {
-        localStorage.setItem(KEY, JSON.stringify(draft))
-      } catch {
-        // storage can be blocked in private mode; data then lasts for this visit only
-      }
-    }
-    return result || {}
-  }, [])
-
-  return <Context.Provider value={{ db, run }}>{children}</Context.Provider>
+  return <StoreContext.Provider value={{ db, status, refresh, setHoldId }}>{children}</StoreContext.Provider>
 }

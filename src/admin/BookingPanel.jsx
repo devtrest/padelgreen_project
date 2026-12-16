@@ -2,7 +2,7 @@ import { useState } from 'react'
 import WhatsAppIcon from '../components/WhatsAppIcon.jsx'
 import { Badge, METHODS, Modal, STATUS } from '../components/ui.jsx'
 import { CLOSE, COURTS, money } from '../data/content.js'
-import { DURATIONS, SLOTS, balanceOf, blockSlot, createBooking, normalizePhone, quote, reschedule, updateBooking } from '../lib/engine.js'
+import { DURATIONS, SLOTS, balanceOf, normalizePhone, quote } from '../lib/engine.js'
 import { durationLabel, hourLabel, whenLabel } from '../lib/time.js'
 import { useStore } from '../lib/store.jsx'
 
@@ -15,7 +15,8 @@ const Choice = ({ label, value, options, onChange }) => (
 )
 
 function NewEntry({ slot, onClose }) {
-  const { db, run } = useStore()
+  const { db, act } = useStore()
+  const [busy, setBusy] = useState(false)
   const [type, setType] = useState('walkin')
   const [duration, setDuration] = useState(1)
   const [form, setForm] = useState({ name: '', phone: '', note: '', method: 'reception' })
@@ -23,14 +24,13 @@ function NewEntry({ slot, onClose }) {
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
   const total = slot.start + duration <= CLOSE ? quote(db.settings, slot.start, duration).total : 0
 
-  const save = (e) => {
+  const save = async (e) => {
     e.preventDefault()
     if (type === 'walkin' && (form.name.trim().length < 2 || !normalizePhone(form.phone))) return setError('Enter a name and a mobile number like 0300 1234567.')
-    const result = run((d) =>
-      type === 'block'
-        ? blockSlot(d, { ...slot, duration, note: form.note.trim() })
-        : createBooking(d, { ...slot, duration, source: 'walkin', status: 'confirmed', method: form.method, contact: { name: form.name.trim(), phone: form.phone } }),
-    )
+    if (busy) return
+    setBusy(true)
+    const result = await act('admin/bookings', { ...slot, duration, type, ...form })
+    setBusy(false)
     if (result.error) return setError(result.error)
     onClose()
   }
@@ -53,20 +53,25 @@ function NewEntry({ slot, onClose }) {
           <label className="wide">Reason<input value={form.note} onChange={set('note')} placeholder="Net repair" /></label>
         )}
         {error && <div className="alert wide">{error}</div>}
-        <button className="btn btn-primary wide">{type === 'block' ? 'Block court' : 'Create booking'}</button>
+        <button className="btn btn-primary wide" disabled={busy}>{type === 'block' ? 'Block court' : 'Create booking'}</button>
       </form>
     </Modal>
   )
 }
 
 function Existing({ reference, onClose }) {
-  const { db, run } = useStore()
+  const { db, act } = useStore()
   const b = db.bookings.find((x) => x.ref === reference)
   const [move, setMove] = useState(() => b && { date: b.date, courtId: b.courtId, start: b.start })
   const [error, setError] = useState('')
   if (!b) return null
   const customer = db.customers.find((c) => c.id === b.customerId)
-  const apply = (action) => setError(run(action).error || '')
+  const apply = async (patch, path = '') => {
+    setError('')
+    const result = await act(`admin/bookings/${b.ref}${path}`, patch)
+    setError(result.error || '')
+    return !result.error
+  }
   const blocked = b.status === 'blocked'
 
   return (
@@ -80,15 +85,18 @@ function Existing({ reference, onClose }) {
       )}
       {!blocked && (
         <div className="form">
-          <Choice label="Booking status" value={b.status} onChange={(status) => apply((d) => updateBooking(d, b.ref, { status }))} options={['pending', 'confirmed', 'completed', 'cancelled', 'noshow'].map((s) => [s, STATUS[s]])} />
-          <Choice label="Payment status" value={b.payment.status} onChange={(status) => apply((d) => updateBooking(d, b.ref, { payment: { status } }))} options={['unpaid', 'partial', 'paid', 'failed', 'refunded'].map((s) => [s, STATUS[s]])} />
-          <Choice label="Payment method" value={b.payment.method} onChange={(method) => apply((d) => updateBooking(d, b.ref, { payment: { method } }))} options={Object.entries(METHODS)} />
+          <Choice label="Booking status" value={b.status} onChange={(status) => apply({ status })} options={['pending', 'confirmed', 'completed', 'cancelled', 'noshow'].map((s) => [s, STATUS[s]])} />
+          <Choice label="Payment status" value={b.payment.status} onChange={(status) => apply({ payment: { status } })} options={['unpaid', 'partial', 'paid', 'failed', 'refunded'].map((s) => [s, STATUS[s]])} />
+          <Choice label="Payment method" value={b.payment.method} onChange={(method) => apply({ payment: { method } })} options={Object.entries(METHODS)} />
           <label>Reference / amount received
             <input
               key={`${b.ref}-${b.payment.status}`}
               defaultValue={b.payment.status === 'partial' ? b.payment.amount || '' : b.payment.reference || ''}
               placeholder={b.payment.status === 'partial' ? 'Amount in PKR' : 'Transaction reference'}
-              onBlur={(e) => apply((d) => updateBooking(d, b.ref, { payment: b.payment.status === 'partial' ? { amount: Number(e.target.value) || 0 } : { reference: e.target.value } }))}
+              onBlur={(e) => {
+                if (e.target.value === e.target.defaultValue) return
+                apply({ payment: b.payment.status === 'partial' ? { amount: Number(e.target.value) || 0 } : { reference: e.target.value } })
+              }}
             />
           </label>
           <p className="wide">Total <b>{money(b.total)}</b></p>
@@ -99,11 +107,11 @@ function Existing({ reference, onClose }) {
         <label>Date<input type="date" value={move.date} onChange={(e) => e.target.value && setMove({ ...move, date: e.target.value })} /></label>
         <Choice label="Court" value={move.courtId} onChange={(v) => setMove({ ...move, courtId: Number(v) })} options={COURTS.map((c) => [c.id, c.name])} />
         <Choice label="Start" value={move.start} onChange={(v) => setMove({ ...move, start: Number(v) })} options={SLOTS.filter((h) => h + b.duration <= CLOSE).map((h) => [h, hourLabel(h)])} />
-        <button type="button" className="btn btn-outline" onClick={() => apply((d) => reschedule(d, b.ref, move, { staff: true }))}>Move</button>
+        <button type="button" className="btn btn-outline" onClick={() => apply(move, '/move')}>Move</button>
       </div>
       {error && <div className="alert">{error}</div>}
       {b.status !== 'cancelled' && (
-        <button className="btn btn-danger btn-block" onClick={() => { apply((d) => updateBooking(d, b.ref, { status: 'cancelled' })); onClose() }}>
+        <button className="btn btn-danger btn-block" onClick={async () => { if (await apply({ status: 'cancelled' })) onClose() }}>
           {blocked ? 'Remove block' : 'Cancel booking'}
         </button>
       )}
