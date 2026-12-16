@@ -25,7 +25,7 @@ export default function Dashboard({ open }) {
       const court = COURTS.find((c) => canBook(db, today, c.id, h, 1))
       if (court) return open({ slot: { date: today, courtId: court.id, start: h } })
     }
-    return null
+    return setError('No free hour left today. Open the court calendar to book another day.')
   }
 
   const tiles = [

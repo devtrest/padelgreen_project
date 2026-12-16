@@ -145,7 +145,7 @@ function admin_save_settings(array $in): array
     foreach ($next['rates'] as $i => $rate) {
         foreach (is_array($in['rates'] ?? null) ? $in['rates'] : [] as $sent) {
             if (($sent['id'] ?? '') === $rate['id']) {
-                if (!is_numeric($sent['price'] ?? null) || $sent['price'] < 0 || $sent['price'] > 1000000) fail('Enter a valid price.');
+                if (!is_numeric($sent['price'] ?? null) || $sent['price'] < 1 || $sent['price'] > 1000000) fail('Enter a valid price.');
                 $next['rates'][$i]['price'] = (int) $sent['price'];
             }
         }

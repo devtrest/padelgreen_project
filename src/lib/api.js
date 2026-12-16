@@ -22,5 +22,5 @@ export async function api(path, body) {
 
 // for a request that must still go out while the page is closing
 export function releaseHold(id) {
-  fetch('/api/holds/release', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ id }) }).catch(() => {})
+  return fetch('/api/holds/release', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ id }) }).catch(() => {})
 }

@@ -56,21 +56,25 @@ export function SettingsPage() {
   const [draft, setDraft] = useState(db.settings)
   const [message, setMessage] = useState('')
   const update = (patch) => { setDraft({ ...draft, ...patch }); setMessage('') }
+  const typed = (e) => (e.target.value === '' ? '' : Number(e.target.value))
   const save = async (e) => {
     e.preventDefault()
+    const valid = (value, min) => Number.isInteger(value) && value >= min
+    if (!draft.rates.every((r) => valid(r.price, 1))) return setMessage('Enter a price for every time band.')
+    if (!valid(draft.windowDays, 1) || !valid(draft.holdMinutes, 1) || !valid(draft.cutoffHours, 0)) return setMessage('Fill in every field with a whole number.')
     const result = await act('admin/settings', draft)
     if (result.data) setDraft(result.data.settings)
     setMessage(result.error || 'Saved.')
   }
-  const number = (key, label, min) => <label>{label}<input type="number" min={min} value={draft[key]} onChange={(e) => update({ [key]: Math.max(min, Number(e.target.value) || min) })} /></label>
+  const number = (key, label, min) => <label>{label}<input type="number" min={min} value={draft[key]} onChange={(e) => update({ [key]: typed(e) })} /></label>
 
   return (
     <>
       <div className="admin-title"><div><h1>Pricing and settings</h1><p>Applies to new and rescheduled bookings</p></div></div>
-      <form className="card form" onSubmit={save}>
+      <form className="card form" onSubmit={save} noValidate>
         {draft.rates.map((r, i) => (
           <label key={r.id}>{r.label} ({r.time})
-            <input type="number" min="0" value={r.price} onChange={(e) => update({ rates: draft.rates.map((x, j) => (j === i ? { ...x, price: Number(e.target.value) } : x)) })} />
+            <input type="number" min="0" value={r.price} onChange={(e) => update({ rates: draft.rates.map((x, j) => (j === i ? { ...x, price: typed(e) } : x)) })} />
           </label>
         ))}
         {number('windowDays', 'Advance booking window (days)', 1)}

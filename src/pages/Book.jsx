@@ -130,8 +130,8 @@ export default function Book() {
   // give the slots back if the visitor leaves the page
   useEffect(() => () => {
     if (!holdRef.current) return
-    releaseHold(holdRef.current.id)
-    setHoldId('')
+    // availability is read again only once the server has let the slot go
+    releaseHold(holdRef.current.id).finally(() => setHoldId(''))
   }, [setHoldId])
 
   const backToTimes = (message = '') => {

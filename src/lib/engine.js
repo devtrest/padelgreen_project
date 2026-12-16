@@ -51,7 +51,7 @@ export function slotState(db, date, courtId, h, { holdId, ignoreRef, allowPast }
     (b) => b.ref !== ignoreRef && b.status !== 'cancelled' && b.date === date && b.courtId === courtId && h >= b.start && h < b.start + b.duration,
   )
   if (booking) return { type: booking.status === 'blocked' ? 'blocked' : 'booked', booking }
-  if (db.holds.some((x) => x.id !== holdId && x.expiresAt > Date.now() && x.date === date && x.courtId === courtId && x.hours.includes(h)))
+  if (db.holds.some((x) => (!holdId || x.id !== holdId) && x.expiresAt > Date.now() && x.date === date && x.courtId === courtId && x.hours.includes(h)))
     return { type: 'held' }
   if (!allowPast && slotMs(date, h) <= Date.now()) return { type: 'past' }
   return { type: 'free' }
