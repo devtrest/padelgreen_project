@@ -62,17 +62,79 @@ function NewEntry({ slot, onClose }) {
 function Existing({ reference, onClose }) {
   const { db, act } = useStore()
   const b = db.bookings.find((x) => x.ref === reference)
-  const [move, setMove] = useState(() => b && { date: b.date, courtId: b.courtId, start: b.start })
+  // only what staff have touched; everything else keeps following the server
+  const [edits, setEdits] = useState({})
   const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  const [busy, setBusy] = useState(false)
   if (!b) return null
   const customer = db.customers.find((c) => c.id === b.customerId)
-  const apply = async (patch, path = '') => {
+  const blocked = b.status === 'blocked'
+
+  const stored = {
+    status: b.status, payStatus: b.payment.status, method: b.payment.method,
+    reference: b.payment.reference || '', amount: b.payment.amount ? String(b.payment.amount) : '',
+    date: b.date, courtId: b.courtId, start: b.start,
+  }
+  const form = { ...stored, ...edits }
+  const changed = (key) => form[key] !== stored[key]
+  const set = (key) => (value) => {
+    setEdits({ ...edits, [key]: value })
     setError('')
-    const result = await act(`admin/bookings/${b.ref}${path}`, patch)
-    setError(result.error || '')
+    setSaved(false)
+  }
+
+  const moved = ['date', 'courtId', 'start'].some(changed)
+  const payment = {}
+  if (changed('payStatus')) payment.status = form.payStatus
+  if (changed('method')) payment.method = form.method
+  if (changed('reference')) payment.reference = form.reference.trim()
+  if (changed('amount')) payment.amount = Number(form.amount) || 0
+  const update = {}
+  if (changed('status')) update.status = form.status
+  if (Object.keys(payment).length) update.payment = payment
+  const updating = Object.keys(update).length > 0
+  const dirty = moved || updating
+
+  const send = async (body, path = '') => {
+    const result = await act(`admin/bookings/${b.ref}${path}`, body)
+    if (result.error) setError(result.error)
     return !result.error
   }
-  const blocked = b.status === 'blocked'
+
+  const save = async () => {
+    if (!dirty || busy) return
+    if (form.payStatus === 'partial' && (changed('payStatus') || changed('amount')) && !(Number(form.amount) > 0)) return setError('Enter the amount received for a part payment.')
+    setBusy(true)
+    setError('')
+    setSaved(false)
+    const steps = []
+    if (moved) steps.push(() => send({ date: form.date, courtId: form.courtId, start: form.start }, '/move'))
+    if (updating) steps.push(() => send(update))
+    // a cancelled booking has to be restored before it can be moved
+    if (b.status === 'cancelled') steps.reverse()
+    let ok = true
+    for (const step of steps) {
+      ok = await step()
+      if (!ok) break
+    }
+    if (ok) {
+      setEdits({})
+      setSaved(true)
+    }
+    setBusy(false)
+  }
+
+  const cancel = async () => {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    const ok = await send({ status: 'cancelled' })
+    setBusy(false)
+    if (ok) onClose()
+  }
+
+  const partial = form.payStatus === 'partial'
 
   return (
     <Modal title={`${b.ref} · ${b.name}`} onClose={onClose}>
@@ -85,18 +147,15 @@ function Existing({ reference, onClose }) {
       )}
       {!blocked && (
         <div className="form">
-          <Choice label="Booking status" value={b.status} onChange={(status) => apply({ status })} options={['pending', 'confirmed', 'completed', 'cancelled', 'noshow'].map((s) => [s, STATUS[s]])} />
-          <Choice label="Payment status" value={b.payment.status} onChange={(status) => apply({ payment: { status } })} options={['unpaid', 'partial', 'paid', 'failed', 'refunded'].map((s) => [s, STATUS[s]])} />
-          <Choice label="Payment method" value={b.payment.method} onChange={(method) => apply({ payment: { method } })} options={Object.entries(METHODS)} />
-          <label>Reference / amount received
+          <Choice label="Booking status" value={form.status} onChange={set('status')} options={['pending', 'confirmed', 'completed', 'cancelled', 'noshow'].map((s) => [s, STATUS[s]])} />
+          <Choice label="Payment status" value={form.payStatus} onChange={set('payStatus')} options={['unpaid', 'partial', 'paid', 'failed', 'refunded'].map((s) => [s, STATUS[s]])} />
+          <Choice label="Payment method" value={form.method} onChange={set('method')} options={Object.entries(METHODS)} />
+          <label>{partial ? 'Amount received' : 'Transaction reference'}
             <input
-              key={`${b.ref}-${b.payment.status}`}
-              defaultValue={b.payment.status === 'partial' ? b.payment.amount || '' : b.payment.reference || ''}
-              placeholder={b.payment.status === 'partial' ? 'Amount in PKR' : 'Transaction reference'}
-              onBlur={(e) => {
-                if (e.target.value === e.target.defaultValue) return
-                apply({ payment: b.payment.status === 'partial' ? { amount: Number(e.target.value) || 0 } : { reference: e.target.value } })
-              }}
+              value={partial ? form.amount : form.reference}
+              inputMode={partial ? 'numeric' : 'text'}
+              placeholder={partial ? 'Amount in PKR' : 'Transaction reference'}
+              onChange={(e) => set(partial ? 'amount' : 'reference')(e.target.value)}
             />
           </label>
           <p className="wide">Total <b>{money(b.total)}</b></p>
@@ -104,14 +163,18 @@ function Existing({ reference, onClose }) {
       )}
       <h4>Reschedule</h4>
       <div className="form">
-        <label>Date<input type="date" value={move.date} onChange={(e) => e.target.value && setMove({ ...move, date: e.target.value })} /></label>
-        <Choice label="Court" value={move.courtId} onChange={(v) => setMove({ ...move, courtId: Number(v) })} options={COURTS.map((c) => [c.id, c.name])} />
-        <Choice label="Start" value={move.start} onChange={(v) => setMove({ ...move, start: Number(v) })} options={SLOTS.filter((h) => h + b.duration <= CLOSE).map((h) => [h, hourLabel(h)])} />
-        <button type="button" className="btn btn-outline" onClick={() => apply(move, '/move')}>Move</button>
+        <label>Date<input type="date" value={form.date} onChange={(e) => e.target.value && set('date')(e.target.value)} /></label>
+        <Choice label="Court" value={form.courtId} onChange={(v) => set('courtId')(Number(v))} options={COURTS.map((c) => [c.id, c.name])} />
+        <Choice label="Start" value={form.start} onChange={(v) => set('start')(Number(v))} options={SLOTS.filter((h) => h + b.duration <= CLOSE).map((h) => [h, hourLabel(h)])} />
       </div>
-      {error && <div className="alert">{error}</div>}
+      <div className="panel-save">
+        {error && <div className="alert" role="alert">{error}</div>}
+        {dirty && !error && <p>You have unsaved changes.</p>}
+        {saved && !dirty && <p className="done" role="status">Changes saved.</p>}
+        <button type="button" className="btn btn-primary btn-block" disabled={!dirty || busy} onClick={save}>{busy ? 'Saving…' : 'Save changes'}</button>
+      </div>
       {b.status !== 'cancelled' && (
-        <button className="btn btn-danger btn-block" onClick={async () => { if (await apply({ status: 'cancelled' })) onClose() }}>
+        <button type="button" className="btn btn-danger btn-block" disabled={busy} onClick={cancel}>
           {blocked ? 'Remove block' : 'Cancel booking'}
         </button>
       )}
