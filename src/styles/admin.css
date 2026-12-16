@@ -1,5 +1,6 @@
 .admin { display: grid; grid-template-columns: 250px minmax(0, 1fr); min-height: 100vh; background: var(--cream); font-size: 13.5px; }
-.admin-side { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 26px; padding: 24px 16px; background: var(--deep); color: #b9cab5; }
+.admin-side { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 26px; padding: 24px 16px; background: var(--deep); color: #b9cab5; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.2) transparent; }
+.admin-side > * { flex-shrink: 0; }
 .admin-side > img { width: 100%; padding: 0 6px; }
 .admin-side nav { display: grid; gap: 2px; }
 .admin-side nav a, .admin-site { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 6px; font-weight: 500; white-space: nowrap; }
